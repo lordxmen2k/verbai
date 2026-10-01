@@ -14,7 +14,7 @@
 1. **Spec first.** If a change conflicts with the spec, update the spec first (with rationale) and then the code.
 2. **TDD.** Write the failing test, see it fail, write the minimum to pass, commit. Every task in the plan follows this.
 3. **Small commits.** One logical change per commit. Messages in `feat:` / `fix:` / `test:` / `docs:` / `chore:` style.
-4. **No secrets in source.** No tokens, no API keys, no passwords. PyPI publishing uses GitHub Actions secrets.
+4. **No secrets in source.** No tokens, no API keys, no passwords. PyPI publishing is done locally from the command line using a local PyPI credential; nothing automated.
 5. **Coverage gate is 85%.** Don't merge a PR that drops overall coverage below 85%, or critical-path modules below 95%.
 
 ## Conventions

@@ -130,7 +130,7 @@ verbai/
 │   ├── language_reference.md
 │   ├── providers.md
 │   └── cookbook.md
-└── .github/workflows/
+└── (no workflows in v0.1 — manual local release)
     ├── test.yml                # pytest on linux/mac/windows
     └── publish.yml             # build + publish to PyPI on tagged release
 ```
@@ -139,8 +139,8 @@ verbai/
 - `src/` layout — prevents accidental imports of the in-tree copy during testing; standard Python packaging best practice.
 - File extension `.verbai` — distinct, signals the language, easy to register in an editor.
 - Provider extras — base `pip install verbai` is pure-Python, no provider deps. Users opt into providers via single extras (`verbai[ollama]`, `verbai[openai]`, …) or meta-extras (`verbai[cloud]`, `verbai[local]`, `verbai[all]`). MiniMax ships inside `verbai[cloud]` rather than as a separate extra. Full list in Section 11.
-- Real-API tests behind a marker — `pytest -m "not real_api"` by default; CI runs only the mock tests so we don't burn API credits or require Ollama on GitHub Actions.
-- GitHub Actions on tagged release — pushing `v0.1.0` builds + uploads to PyPI using a `PYPI_TOKEN` secret stored in GitHub Actions secrets.
+- Real-API tests behind a marker — `pytest -m "not real_api"` by default; CI runs only the mock tests so we don't burn API credits or require Ollama on any CI runner.
+- Manual PyPI release — tagging a commit and locally running `python -m build && twine upload dist/*` is the entire release pipeline for v0.1. No GitHub Actions.
 
 ## 6. Tutorial progression & example curriculum
 
@@ -846,26 +846,26 @@ The `Fallback`, `Retry`, and `try`/`catch` combinators are **standard library fu
 | Providers (real) | `tests/integration/test_*_real.py` | opt-in via `pytest -m real_api` |
 | End-to-end scripts | `tests/e2e/` | every `examples/*.verbai` runs and asserts expected output |
 
-**CI defaults:**
-- Linux + macOS + Windows matrix
+**Test defaults:**
+- Linux + macOS + Windows
 - Python 3.10, 3.11, 3.12, 3.13
-- `pytest -m "not real_api"` — no secrets required, no external services required
+- `pytest -m "not real_api"` is the default — no secrets required, no external services required
 - Coverage gate: `pytest --cov=verbai --cov-fail-under=85` (critical-path modules targeted 95%+)
 
 Real-API tests are documented in README; users run them locally with their own keys.
 
 ## 15. Distribution
 
-**PyPI publish workflow:**
-- `.github/workflows/publish.yml` triggered on tag matching `v*.*.*`
-- Build sdist + wheel via `python -m build`
-- Publish via `pypa/gh-action-pypi-publish` using `${{ secrets.PYPI_TOKEN }}`
-- The PAT itself is never stored in source or logs; lives only as an encrypted GitHub Actions secret
+**PyPI publish workflow (manual, v0.1):**
+- Download the source tarball from the GitHub release (or build from a tagged commit)
+- Build sdist + wheel locally: `python -m build`
+- Publish locally: `twine upload dist/*` (using a local PyPI credential stored outside the repo)
+- No CI, no GitHub Actions, no automated triggers — release is a deliberate local action
 
 **First-time setup steps (executed during implementation phase):**
-1. Create the PAT on PyPI (scope: upload to `verbai` only)
-2. Add it to the GitHub repo's Actions secrets as `PYPI_TOKEN`
-3. Push a `v0.1.0` tag — workflow builds and publishes
+1. Create a PyPI API token at https://pypi.org/manage/account/token/ (scope: upload to `verbai` only)
+2. Store it locally in `~/.pypirc` (NOT in the repo)
+3. To release: `git tag v0.1.0 && git push --tags`, then download / build / upload as above
 
 **Local installation for users:**
 ```bash
