@@ -193,8 +193,19 @@ class Parser:
     def _parse_let_decl(self) -> LetDecl:
         start = self._expect(TokenType.LET, "'let'").pos
         name_tok = self._expect(TokenType.IDENT, "identifier")
+        params: list[str] = []
+        # Function-decl form: ``let NAME (IDENT)+ '=' expr`` desugars to
+        # ``let NAME = (\IDENT+ -> expr)``. If we see ``=`` immediately after
+        # the name, this is a plain value binding.
+        while self.cur.type == TokenType.IDENT:
+            params.append(self.cur.value)
+            self._advance()
         self._expect(TokenType.ASSIGN, "'='")
-        value = self._parse_expr()
+        body = self._parse_expr()
+        if params:
+            value: Any = LambdaExpr(params=params, body=body, source_pos=body.source_pos)
+        else:
+            value = body
         return LetDecl(name=name_tok.value, value=value, source_pos=start)
 
     def _parse_do_block(self) -> DoBlock:
@@ -248,6 +259,50 @@ class Parser:
         ((TokenType.PLUS, TokenType.MINUS), "additive"),
         ((TokenType.STAR, TokenType.SLASH, TokenType.PERCENT), "multiplicative"),
     ]
+
+    # Set of all binary-operator token kinds (built lazily so the parser class
+    # can refer to it in static helpers).
+    @staticmethod
+    def _build_binop_tokens() -> set[TokenType]:
+        out: set[TokenType] = set()
+        for grp in (
+            (TokenType.EQ, TokenType.NEQ),
+            (TokenType.LT, TokenType.GT, TokenType.LE, TokenType.GE),
+            (TokenType.PLUS, TokenType.MINUS),
+            (TokenType.STAR, TokenType.SLASH, TokenType.PERCENT),
+        ):
+            out |= set(grp)
+        return out
+
+    _BINOP_TOKENS: set[TokenType] = _build_binop_tokens()
+
+    def _should_not_start_call(self) -> bool:
+        """Heuristic: don't start a call when the next token is a short primary
+        (literal or identifier) followed by a binary operator.
+
+        Examples where we DO want a call:
+        - ``Print "hi"``          -> cur is STRING, next is EOF/NEWLINE.
+        - ``Print (1 + 2)``       -> cur is LPAREN.
+        - ``Print { a = 1 }``     -> cur is LBRACE.
+        - ``Print x ; 1``        -> cur is IDENT, next is SEMI.
+        - ``Print x , 1``         -> cur is IDENT, next is COMMA.
+        - ``Print x y``           -> cur is IDENT, next is IDENT — ambiguous
+                                     but in practice this is ``Print(x y)``.
+
+        Examples where we want NO call:
+        - ``Print 10 - 4``        -> cur is INT, next is MINUS.
+        - ``Print x + 1``         -> cur is IDENT, next is PLUS.
+        - ``Print "a" * 3``       -> cur is STRING, next is STAR.
+        """
+        t = self.cur.type
+        if t in (TokenType.LPAREN, TokenType.LBRACE, TokenType.LBRACKET):
+            return False
+        if t not in (TokenType.IDENT, TokenType.INT, TokenType.FLOAT, TokenType.STRING):
+            return False
+        nxt = self._peek_kind(1)
+        if nxt in self._BINOP_TOKENS or nxt in (TokenType.PIPE, TokenType.BAR):
+            return True
+        return False
 
     def _parse_binary(self, min_prec: int) -> Any:
         left = self._parse_unary()
@@ -317,6 +372,15 @@ class Parser:
             ):
                 # A following `IDENT =` belongs to the OUTER call's keyword
                 # args, not to this expression's postfix call chain.
+                #
+                # Also avoid greedy call detection when the next token is a
+                # bare literal/identifier followed by a binary operator — that
+                # is, `Print 10 - 4` should parse as `Print(10 - 4)`, not
+                # `Print(10, -4)`. We require the first call arg to be enclosed
+                # in `(` / `{` (a clear grouping), or the next token after a
+                # short literal/ident to NOT be a binary operator.
+                if self._should_not_start_call():
+                    return expr
                 args = self._parse_call_args()
                 expr = CallExpr(
                     callee=expr, args=args, source_pos=expr.source_pos
@@ -329,6 +393,9 @@ class Parser:
         # Valid arg-starters: any expression primary MINUS structural separators
         # (LAMBDA, END, NEWLINE, EOF, SEMI, RBRACE, RPAREN, RBRACKET, THEN,
         # ELSE, OF, BAR, COMMA, ASSIGN, BIND, COLON, ARROW).
+        # NOTE: MINUS is NOT a call-starter — after a primary like `10`, the
+        # following `-` is a binary op, not a new call. `f -4` is written as
+        # `f (-4)` to pass a negative literal.
         t = self.cur.type
         if t in (
             TokenType.IDENT,
@@ -341,7 +408,6 @@ class Parser:
             TokenType.LBRACE,
             TokenType.LBRACKET,
             TokenType.LPAREN,
-            TokenType.MINUS,
             TokenType.IF,
             TokenType.CASE,
             TokenType.TRY,
@@ -350,6 +416,32 @@ class Parser:
         ):
             return True
         return False
+
+    def _parse_call_arg(self) -> Any:
+        """Parse one positional argument: a primary plus its postfix chain,
+        but NOT another bare call.
+
+        ``add3 1 2 3`` parses as three separate args, not as ``add3(1(2(3)))``,
+        because we stop after the first postfix call. To pass the result of a
+        call, wrap it in parens: ``f (g x)``.
+        """
+        expr = self._parse_primary()
+        # Field access and index access are fine; just no further call.
+        while self.cur.type in (TokenType.DOT, TokenType.LBRACKET):
+            if self.cur.type == TokenType.DOT:
+                self._advance()
+                name_tok = self._expect(TokenType.IDENT, "field name")
+                expr = FieldAccess(
+                    obj=expr, name=name_tok.value, source_pos=expr.source_pos
+                )
+            else:  # LBRACKET
+                self._advance()
+                index = self._parse_expr()
+                self._expect(TokenType.RBRACKET, "']'")
+                expr = IndexAccess(
+                    obj=expr, index=index, source_pos=expr.source_pos
+                )
+        return expr
 
     def _parse_call_args(self) -> list[Any]:
         args: list[Any] = []
@@ -378,7 +470,11 @@ class Parser:
                     value = FieldAccess(obj=value, name=field_tok.value, source_pos=value.source_pos)
                 args.append(KeywordArg(name=name_tok.value, value=value, source_pos=name_tok.pos))
             else:
-                value = self._parse_expr()
+                # Positional arg: parse a single primary plus postfix chain
+                # BUT not another bare call — otherwise `f g x` parses as
+                # `f(g(x))` instead of `f(g, x)`. Users wanting `f(g(x))` write
+                # `f (g x)` (the inner parens make `g x` one primary arg).
+                value = self._parse_call_arg()
                 args.append(PosArg(value=value, source_pos=value.source_pos))
         return args
 
@@ -579,6 +675,34 @@ class Parser:
         self._expect(TokenType.LAMBDA, "'->'")
         body = self._parse_expr()
         return LambdaExpr(params=params, body=body, source_pos=first.pos)
+
+    def _should_not_start_call(self) -> bool:
+        """Heuristic: don't start a call when the next token is a short primary
+        (literal or identifier) followed by a binary operator.
+
+        Examples where we DO want a call:
+        - ``Print "hi"``          -> cur is STRING, next is EOF/NEWLINE.
+        - ``Print (1 + 2)``       -> cur is LPAREN.
+        - ``Print { a = 1 }``     -> cur is LBRACE.
+        - ``Print x ; 1``        -> cur is IDENT, next is SEMI.
+        - ``Print x , 1``         -> cur is IDENT, next is COMMA.
+        - ``Print x y``           -> cur is IDENT, next is IDENT — ambiguous
+                                     but in practice this is ``Print(x y)``.
+
+        Examples where we want NO call:
+        - ``Print 10 - 4``        -> cur is INT, next is MINUS.
+        - ``Print x + 1``         -> cur is IDENT, next is PLUS.
+        - ``Print "a" * 3``       -> cur is STRING, next is STAR.
+        """
+        t = self.cur.type
+        if t in (TokenType.LPAREN, TokenType.LBRACE, TokenType.LBRACKET):
+            return False
+        if t not in (TokenType.IDENT, TokenType.INT, TokenType.FLOAT, TokenType.STRING):
+            return False
+        nxt = self._peek_kind(1)
+        if nxt in self._BINOP_TOKENS or nxt in (TokenType.PIPE, TokenType.BAR):
+            return True
+        return False
 
     def _is_lambda_start(self) -> bool:
         # Lambda can start with: IDENT followed (after optional comma-separated idents) by LAMBDA.

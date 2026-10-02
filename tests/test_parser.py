@@ -181,6 +181,38 @@ def test_let_decl_with_expression():
     assert isinstance(stmt.value, BinaryOp)
 
 
+def test_let_function_one_param_desugars_to_lambda():
+    mod = parse("let double x = x * 2")
+    [stmt] = mod.statements
+    assert isinstance(stmt, LetDecl)
+    assert stmt.name == "double"
+    assert isinstance(stmt.value, LambdaExpr)
+    assert stmt.value.params == ["x"]
+    assert isinstance(stmt.value.body, LambdaExpr) is False
+    # body is `x * 2` (a BinaryOp * Identifier "x" * IntLiteral 2)
+    assert isinstance(stmt.value.body, BinaryOp)
+    assert stmt.value.body.op == "*"
+
+
+def test_let_function_multi_param():
+    mod = parse("let add3 a b c = a + b + c")
+    [stmt] = mod.statements
+    assert isinstance(stmt, LetDecl)
+    assert stmt.name == "add3"
+    assert isinstance(stmt.value, LambdaExpr)
+    assert stmt.value.params == ["a", "b", "c"]
+
+
+def test_let_regular_binding_with_identifier_value_still_works():
+    # Regression guard: `let x = y` must NOT be misparsed as `let x y = ...`.
+    mod = parse("let x = y")
+    [stmt] = mod.statements
+    assert isinstance(stmt, LetDecl)
+    assert stmt.name == "x"
+    assert isinstance(stmt.value, Identifier)
+    assert stmt.value.name == "y"
+
+
 def test_do_block_with_bind_and_expr():
     src = (
         "do\n"

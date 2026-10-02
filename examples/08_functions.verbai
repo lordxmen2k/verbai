@@ -1,0 +1,6 @@
+-- 08_functions.verbai
+let double x = x * 2
+let add3 a b c = a + b + c
+
+Print (double 21)
+Print (add3 1 2 3)

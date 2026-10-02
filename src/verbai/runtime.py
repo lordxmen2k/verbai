@@ -82,6 +82,283 @@ class ProviderError(VerbError):
 
 
 # ---------------------------------------------------------------------------
+# Value types — what the interpreter produces and consumes.
+# ---------------------------------------------------------------------------
+
+
+class Value:
+    """Base class for verbai runtime values.
+
+    Concrete subclasses are :class:`IntValue`, :class:`FloatValue`, etc.
+    Values are immutable (with the exception of :class:`ListValue` and
+    :class:`ObjectValue`, which behave like Python dicts / lists).
+    """
+
+    def truthy(self) -> bool:
+        """What ``if``/``and``/``or`` see. False only for ``False`` and ``Nil``."""
+        return True
+
+    def type_name(self) -> str:
+        return type(self).__name__
+
+    def __repr__(self) -> str:  # pragma: no cover - debug
+        return self.type_name()
+
+
+@dataclass(frozen=True)
+class IntValue(Value):
+    value: int
+
+    def truthy(self) -> bool:
+        return self.value != 0
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+
+@dataclass(frozen=True)
+class FloatValue(Value):
+    value: float
+
+    def truthy(self) -> bool:
+        return self.value != 0.0
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+
+@dataclass(frozen=True)
+class TextValue(Value):
+    value: str
+
+    def __str__(self) -> str:
+        return self.value
+
+
+@dataclass(frozen=True)
+class BoolValue(Value):
+    value: bool
+
+    def truthy(self) -> bool:
+        return self.value
+
+    def __str__(self) -> str:
+        return "True" if self.value else "False"
+
+
+@dataclass(frozen=True)
+class NilValue(Value):
+    def truthy(self) -> bool:
+        return False
+
+    def __str__(self) -> str:
+        return "Nil"
+
+
+@dataclass
+class ListValue(Value):
+    items: list[Value] = field(default_factory=list)
+
+    def __str__(self) -> str:
+        return "[" + ", ".join(str(x) for x in self.items) + "]"
+
+
+@dataclass
+class ObjectValue(Value):
+    fields: dict[str, Value] = field(default_factory=dict)
+
+    def __str__(self) -> str:
+        body = ", ".join(f"{k} = {v}" for k, v in self.fields.items())
+        return "{" + body + "}"
+
+
+@dataclass
+class FunctionValue(Value):
+    """A user-defined function: parameters + body + defining scope."""
+
+    params: list[str]
+    body: Any  # AST node (Expr); evaluated lazily in the defining scope.
+    closure: Any  # SymbolTable at definition time
+    source_pos: Any = None
+
+    def type_name(self) -> str:
+        return "Function"
+
+
+@dataclass
+class ProviderHandleValue(Value):
+    """A loaded model handle returned by ``Load Model ...``."""
+
+    provider_name: str
+    model_name: str
+
+    def type_name(self) -> str:
+        return f"ProviderHandle({self.provider_name}/{self.model_name})"
+
+
+# ---------------------------------------------------------------------------
+# Helpers for arithmetic and comparison.
+# ---------------------------------------------------------------------------
+
+
+def _coerce_num(a: Value, b: Value) -> tuple[float, float] | None:
+    """Return (a, b) as floats if both are numeric, else None."""
+    if isinstance(a, (IntValue, FloatValue)) and isinstance(b, (IntValue, FloatValue)):
+        return (float(a.value), float(b.value))
+    return None
+
+
+def add(a: Value, b: Value) -> Value:
+    """``+`` operator: numeric add or text concat."""
+    nums = _coerce_num(a, b)
+    if nums is not None:
+        x, y = nums
+        if isinstance(a, IntValue) and isinstance(b, IntValue) and float(x).is_integer() and float(y).is_integer():
+            return IntValue(int(x + y))
+        return FloatValue(x + y)
+    if isinstance(a, TextValue) and isinstance(b, TextValue):
+        return TextValue(a.value + b.value)
+    raise VerbError(
+        ErrorKind.TYPE,
+        f"cannot add {a.type_name()} and {b.type_name()}",
+    )
+
+
+def sub(a: Value, b: Value) -> Value:
+    nums = _coerce_num(a, b)
+    if nums is None:
+        raise VerbError(ErrorKind.TYPE, f"cannot subtract {a.type_name()} and {b.type_name()}")
+    x, y = nums
+    if isinstance(a, IntValue) and isinstance(b, IntValue):
+        return IntValue(int(x - y))
+    return FloatValue(x - y)
+
+
+def mul(a: Value, b: Value) -> Value:
+    nums = _coerce_num(a, b)
+    if nums is None:
+        raise VerbError(ErrorKind.TYPE, f"cannot multiply {a.type_name()} and {b.type_name()}")
+    x, y = nums
+    if isinstance(a, IntValue) and isinstance(b, IntValue):
+        return IntValue(int(x * y))
+    return FloatValue(x * y)
+
+
+def truediv(a: Value, b: Value) -> Value:
+    nums = _coerce_num(a, b)
+    if nums is None:
+        raise VerbError(ErrorKind.TYPE, f"cannot divide {a.type_name()} and {b.type_name()}")
+    x, y = nums
+    if y == 0:
+        raise VerbError(ErrorKind.DIVISION_BY_ZERO, "division by zero")
+    return FloatValue(x / y)
+
+
+def mod(a: Value, b: Value) -> Value:
+    if not (isinstance(a, IntValue) and isinstance(b, IntValue)):
+        raise VerbError(ErrorKind.TYPE, "modulo requires integers")
+    if b.value == 0:
+        raise VerbError(ErrorKind.DIVISION_BY_ZERO, "modulo by zero")
+    return IntValue(a.value % b.value)
+
+
+def neg(a: Value) -> Value:
+    if isinstance(a, IntValue):
+        return IntValue(-a.value)
+    if isinstance(a, FloatValue):
+        return FloatValue(-a.value)
+    raise VerbError(ErrorKind.TYPE, f"cannot negate {a.type_name()}")
+
+
+def eq(a: Value, b: Value) -> Value:
+    """Structural equality."""
+    if type(a) is not type(b):
+        return BoolValue(False)
+    if isinstance(a, IntValue) and isinstance(b, IntValue):
+        return BoolValue(a.value == b.value)
+    if isinstance(a, FloatValue) and isinstance(b, FloatValue):
+        return BoolValue(a.value == b.value)
+    if isinstance(a, TextValue) and isinstance(b, TextValue):
+        return BoolValue(a.value == b.value)
+    if isinstance(a, BoolValue) and isinstance(b, BoolValue):
+        return BoolValue(a.value == b.value)
+    if isinstance(a, NilValue) and isinstance(b, NilValue):
+        return BoolValue(True)
+    if isinstance(a, ListValue) and isinstance(b, ListValue):
+        if len(a.items) != len(b.items):
+            return BoolValue(False)
+        for x, y in zip(a.items, b.items):
+            r = eq(x, y)
+            if isinstance(r, BoolValue) and not r.value:
+                return r
+        return BoolValue(True)
+    if isinstance(a, ObjectValue) and isinstance(b, ObjectValue):
+        if a.fields.keys() != b.fields.keys():
+            return BoolValue(False)
+        for k in a.fields:
+            r = eq(a.fields[k], b.fields[k])
+            if isinstance(r, BoolValue) and not r.value:
+                return r
+        return BoolValue(True)
+    return BoolValue(False)
+
+
+def ne(a: Value, b: Value) -> Value:
+    r = eq(a, b)
+    if isinstance(r, BoolValue):
+        return BoolValue(not r.value)
+    return r
+
+
+def lt(a: Value, b: Value) -> Value:
+    nums = _coerce_num(a, b)
+    if nums is not None:
+        return BoolValue(nums[0] < nums[1])
+    if isinstance(a, TextValue) and isinstance(b, TextValue):
+        return BoolValue(a.value < b.value)
+    raise VerbError(ErrorKind.TYPE, f"cannot compare {a.type_name()} and {b.type_name()}")
+
+
+def gt(a: Value, b: Value) -> Value:
+    nums = _coerce_num(a, b)
+    if nums is not None:
+        return BoolValue(nums[0] > nums[1])
+    if isinstance(a, TextValue) and isinstance(b, TextValue):
+        return BoolValue(a.value > b.value)
+    raise VerbError(ErrorKind.TYPE, f"cannot compare {a.type_name()} and {b.type_name()}")
+
+
+def le(a: Value, b: Value) -> Value:
+    r_gt = gt(a, b)
+    if isinstance(r_gt, BoolValue) and r_gt.value:
+        return BoolValue(False)
+    return eq(a, b)
+
+
+def ge(a: Value, b: Value) -> Value:
+    r_lt = lt(a, b)
+    if isinstance(r_lt, BoolValue) and r_lt.value:
+        return BoolValue(False)
+    return eq(a, b)
+
+
+def to_display_string(v: Value) -> str:
+    """Stringify a value for ``Print`` and similar."""
+    if isinstance(v, TextValue):
+        return v.value
+    if isinstance(v, NilValue):
+        return "Nil"
+    if isinstance(v, BoolValue):
+        return "True" if v.value else "False"
+    if isinstance(v, ListValue):
+        return "[" + ", ".join(to_display_string(x) for x in v.items) + "]"
+    if isinstance(v, ObjectValue):
+        body = ", ".join(f"{k} = {to_display_string(v)}" for k, v in v.fields.items())
+        return "{" + body + "}"
+    return str(v)
+
+
+# ---------------------------------------------------------------------------
 # Stub entry points — fleshed out by later tasks.
 # ---------------------------------------------------------------------------
 
@@ -154,13 +431,36 @@ def check_file(path: str) -> None:
 
 
 __all__ = [
+    "BoolValue",
     "ErrorKind",
+    "FloatValue",
+    "FunctionValue",
+    "IntValue",
     "Interpreter",
+    "ListValue",
+    "NilValue",
+    "ObjectValue",
     "ProviderError",
+    "ProviderHandleValue",
     "RuntimeContext",
     "SourcePos",
+    "TextValue",
+    "Value",
     "VerbError",
+    "add",
     "check_file",
+    "eq",
+    "ge",
+    "gt",
+    "le",
+    "lt",
+    "mod",
+    "mul",
+    "ne",
+    "neg",
     "run_file",
     "run_source",
+    "sub",
+    "to_display_string",
+    "truediv",
 ]
