@@ -468,11 +468,19 @@ class Interpreter:
         except VerbError as err:
             pattern = expr.catch_pattern
             # The catch pattern is a string (identifier or '_') in our grammar.
-            if pattern == "_" or pattern == err.kind.value:
+            # Three cases:
+            #   1. ``_``             -> always catch, no binding
+            #   2. error-kind name   -> match by kind, no binding
+            #   3. any other ident  -> bind the error to that name and catch
+            if pattern == "_":
+                return self.eval_expr(expr.catch_body)
+            if pattern == err.kind.value:
                 return self.eval_expr(expr.catch_body)
             if isinstance(err, ProviderError) and pattern == "ProviderError":
                 return self.eval_expr(expr.catch_body)
-            raise
+            # Default: treat unknown identifier as a binding name.
+            self.scope.define(pattern, err, expr.source_pos)
+            return self.eval_expr(expr.catch_body)
 
     def eval_foreach(self, expr: ForEach) -> Any:
         source = self.eval_expr(expr.source_list)
