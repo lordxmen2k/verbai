@@ -61,14 +61,22 @@ def register_provider(provider: Provider) -> None:
 
 
 def get_provider(name: str) -> Provider:
-    """Look up a provider by name. Raises :class:`ProviderError` if missing."""
-    if name not in _REGISTRY:
-        # Auto-register built-in mock if asked and not present.
-        if name == "mock":
-            from verbai.providers.mock import MockProvider
+    """Look up a provider by name. Raises :class:`ProviderError` if missing.
 
-            register_provider(MockProvider())
-        else:
+    For providers that ship inside the verbai package, the corresponding
+    module is imported on demand and registers itself.
+    """
+    if name not in _REGISTRY:
+        # Built-in providers ship inside the package and self-register on import.
+        _LAZY_IMPORTS = {
+            "mock": "verbai.providers.mock",
+            "minimax": "verbai.providers.minimax",
+        }
+        if name in _LAZY_IMPORTS:
+            import importlib
+
+            importlib.import_module(_LAZY_IMPORTS[name])
+        if name not in _REGISTRY:
             raise ProviderError(
                 f"unknown provider: {name!r} "
                 f"(registered: {sorted(_REGISTRY)})"
