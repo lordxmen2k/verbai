@@ -7,36 +7,49 @@ verbai is a scripting language and PyPI package for composing and orchestrating 
 
 ## Status
 
-🚧 **Pre-alpha.** v0.1 is being designed and built. The full language design spec is at [`docs/specs/2026-10-01-verbai-language-design.md`](docs/specs/2026-10-01-verbai-language-design.md). The v0.1 implementation plan is at [`docs/plans/`](docs/plans/).
+🚧 **Pre-alpha.** v0.1 is being built. The full language design spec is at [`docs/specs/2026-10-01-verbai-language-design.md`](docs/specs/2026-10-01-verbai-language-design.md). The v0.1 implementation plan is at [`docs/plans/2026-10-01-verbai-mvp.md`](docs/plans/2026-10-01-verbai-mvp.md). The language core, parser, interpreter, stdlib, and 13 example scripts all run end-to-end. v0.1 ships once examples 14–31 are added and PyPI publishing is wired.
+
+## Quickstart
+
+```bash
+pip install verbai
+verbai run examples/01_hello.verbai
+```
+
+You should see:
+
+```
+hello, world
+```
 
 ## A taste of verbai
 
 ```verbai
 -- hello.verbai
-Load Model "qwen3:7b" provider=ollama
-
-Run Prompt {
-    model       = qwen37
-    input       = "Summarize the following text in one sentence."
-    temperature = 0.3
-}
-
-do
-    x   <- Run { model = qwen37 ; input = "Translate to French: ..." }
-    out <- Pipe x -> Format { as = "json" }
-    SaveTo "out.json" out
+Print "hello, world"
 ```
 
 ```verbai
--- multi-modal: text -> image -> description -> audio -> video
-do
-    img   <- Run { provider = openai    ; model = dall-e-3 ; input = Text "Sunset on Mars" ; output = Image "out.png" }
-    desc  <- Run { provider = minimax   ; model = MiniMax-M3 ; input = img :+ "Describe" ; output = Text }
-    audio <- Run { provider = openai    ; model = tts-1    ; input = desc ; output = Audio "out.mp3" }
-    video <- Run { provider = replicate ; model = minimax-video ; input = img :+ audio ; output = Video "out.mp4" }
+-- factorial.verbai
+let factorial n =
+    if n <= 1 then
+        1
+    else
+        n * (factorial (n - 1))
+    end
+
+Print (factorial 10)         # 3628800
 ```
 
-## Installation (when v0.1 ships)
+```verbai
+-- first_inference.verbai
+do
+    result <- Run { provider = "mock" ; model = "echo" ; input = "hi" }
+    Print result
+end
+```
+
+## Installation
 
 ```bash
 pip install verbai                # base
@@ -47,14 +60,50 @@ pip install verbai[local]         # + every local runtime
 pip install verbai[all]           # everything
 ```
 
+v0.1 ships with only the Mock provider; the cloud and local extras raise
+`NotImplementedError` until their respective tasks are picked up. The
+provider ABC + registry are stable so adding a new provider is a single
+`register_provider(MyProvider())` call.
+
 ## CLI
 
 ```
-verbai run <file.verbai>         # execute a script
-verbai repl                      # interactive REPL
-verbai fmt <file.verbai>         # format to stdout (or --write to file)
-verbai check <file.verbai>       # parse + type-check, no execution
 verbai --version                 # print version
+verbai run <file.verbai>         # execute a script
+verbai check <file.verbai>       # parse + structurally check, no execution
+verbai fmt <file.verbai>         # format to stdout
+verbai fmt <file.verbai> --write # rewrite the file in place
+```
+
+Exit codes: `0` success, `1` runtime error or missing file, `2` parse error.
+
+## The example scripts in [`examples/`](examples/)
+
+| #   | Script                       | Demonstrates                                          |
+| --- | ---------------------------- | ----------------------------------------------------- |
+| 01  | `01_hello.verbai`            | `Print "hello, world"`                                |
+| 02  | `02_constants.verbai`        | `let NAME = ...` immutable bindings                   |
+| 03  | `03_variables.verbai`        | module-scope `let` + do-block `<-` shadowing          |
+| 04  | `04_expressions.verbai`      | arithmetic, comparison, string concat                 |
+| 05  | `05_types.verbai`            | `Int`, `Float`, `Text`, `Bool`, `Nil`, `[...]`, `{...}`|
+| 06  | `06_conditionals.verbai`     | `if ... then ... else ... end`                        |
+| 07  | `07_loops.verbai`            | `ForEach list (x -> body)`                            |
+| 08  | `08_functions.verbai`        | `let f x y = body` function declarations              |
+| 09  | `09_recursion.verbai`        | self-recursive `let factorial n = ...`                |
+| 10  | `10_lists.verbai`            | list literals, indexing, `ForEach`                    |
+| 11  | `11_objects.verbai`          | object literals + field access                        |
+| 12  | `12_errors.verbai`           | `try ... catch err -> ... end`                        |
+| 13  | `13_first_inference.verbai`  | first model call via `Run { provider = ... ; ... }`   |
+
+A full prose walk-through of examples 01–04 lives in
+[`docs/cookbook.md`](docs/cookbook.md).
+
+## Running the tests
+
+```bash
+pip install -e ".[dev]"
+pytest                          # 158 passing
+pytest --cov=verbai --cov-fail-under=85   # coverage gate (≥ 85 %)
 ```
 
 ## Design philosophy
