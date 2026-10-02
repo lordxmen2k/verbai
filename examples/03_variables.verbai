@@ -1,0 +1,13 @@
+-- 03_variables.verbai
+-- `let` at module scope is an immutable binding.
+-- Inside a `do` block, `<-` shadows with a local value.
+
+let global = 100
+
+do
+    local <- 50
+    Print (global + local)
+    Print local
+end
+
+Print global

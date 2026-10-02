@@ -1,0 +1,11 @@
+-- 05_types.verbai
+-- Primitive types and how they print.
+
+Print 42                  -- Int
+Print 3.14                -- Float
+Print "hello"             -- Text
+Print True                -- Bool
+Print False               -- Bool
+Print nil                 -- Nil
+Print ([1, 2, 3])                                 -- List of Int
+Print ({ name = "verbai" ; version = 0 })          -- Object

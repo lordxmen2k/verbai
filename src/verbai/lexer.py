@@ -128,6 +128,7 @@ _KEYWORDS: dict[str, TokenType] = {
     "return": TokenType.RETURN,
     "True": TokenType.TRUE,
     "False": TokenType.FALSE,
+    "nil": TokenType.NIL,
     "Nil": TokenType.NIL,
 }
 

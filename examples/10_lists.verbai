@@ -1,0 +1,9 @@
+-- 10_lists.verbai
+-- List literals, indexing, and ForEach.
+
+let xs = [10, 20, 30, 40]
+Print xs
+Print (xs[0])
+Print (xs[2])
+
+ForEach xs (x -> Print (x * 2))

@@ -240,6 +240,12 @@ class Parser:
     # ----------------------------------------------------------- expressions
 
     def _parse_expr(self) -> Any:
+        # Skip leading newlines so multi-line constructs like
+        # `let f x = \n    body` and `if cond then \n    a \n    else \n    b`
+        # parse cleanly. Statement separators (newlines between statements)
+        # are still respected at the statement level — see _parse_statement
+        # and _parse_do_block.
+        self._skip_newlines()
         return self._parse_pipe()
 
     def _parse_pipe(self) -> Any:
@@ -566,6 +572,10 @@ class Parser:
             return self._parse_case_expr()
         if ttype == TokenType.TRY:
             return self._parse_try_catch()
+        if ttype == TokenType.DO:
+            # ``do ... end`` as an expression — needed for try-catch bodies
+            # like ``try do x <- Run ... end catch err -> ... end``.
+            return self._parse_do_block()
         if ttype == TokenType.IDENT and tok.value == "ForEach":
             return self._parse_foreach()
         # Lambda: maybe `params -> expr`
@@ -755,6 +765,11 @@ class Parser:
             pattern = name_tok.value
         self._expect(TokenType.LAMBDA, "'->'")
         catch_body = self._parse_expr()
+        # Optional trailing `end` — useful when the try sits inside a do-block
+        # and we want the closing `end` to disambiguate from an outer `end`.
+        self._skip_newlines()
+        if self.cur.type == TokenType.END:
+            self._advance()
         return TryCatch(
             try_expr=try_expr, catch_pattern=pattern, catch_body=catch_body, source_pos=start
         )

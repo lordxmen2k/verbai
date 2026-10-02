@@ -1,0 +1,20 @@
+-- 12_errors.verbai
+-- try / catch recovers from runtime errors.
+
+do
+    out <- try
+        do
+            x <- Run { provider = "mock" ; model = "fail-once" ; input = "boom" }
+            Print x
+        end
+    catch err ->
+        Print "recovered from error"
+    end
+    Print out
+end
+
+-- A simple successful run after the recovery, showing normal flow resumes.
+do
+    msg <- Run { provider = "mock" ; model = "echo" ; input = "hello" }
+    Print msg
+end
