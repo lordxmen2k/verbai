@@ -85,7 +85,9 @@ class TokenType(str, Enum):
     COMMA = ","
     SEMI = ";"
     COLON = ":"
+    DOT = "."
     BACKTICK = "`"
+    BAR = "|"
 
     LPAREN = "("
     RPAREN = ")"
@@ -150,7 +152,9 @@ _PUNCT: list[tuple[str, TokenType]] = [
     (",", TokenType.COMMA),
     (";", TokenType.SEMI),
     (":", TokenType.COLON),
+    (".", TokenType.DOT),
     ("`", TokenType.BACKTICK),
+    ("|", TokenType.BAR),
     ("(", TokenType.LPAREN),
     (")", TokenType.RPAREN),
     ("{", TokenType.LBRACE),
