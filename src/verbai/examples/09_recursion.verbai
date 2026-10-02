@@ -1,0 +1,12 @@
+-- 09_recursion.verbai
+-- Self-recursive factorial using a named let-binding.
+
+let factorial n =
+    if n <= 1 then
+        1
+    else
+        n * (factorial (n - 1))
+    end
+
+Print (factorial 5)
+Print (factorial 10)

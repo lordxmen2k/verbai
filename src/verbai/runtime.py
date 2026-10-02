@@ -390,19 +390,41 @@ class RuntimeContext:
     env: dict[str, str] = field(default_factory=lambda: dict(__import__("os").environ))
 
 
+def _resolve_script(path: str) -> tuple[str, str]:
+    """Return ``(source, display_label)``.
+
+    1. If ``path`` exists on disk, read it.
+    2. Otherwise, look inside the package's bundled ``examples/`` directory.
+       This makes ``verbai run examples/01_hello.verbai`` work straight
+       after ``pip install verbai``, even though the GitHub repo is private.
+    """
+    p = Path(path)
+    if p.exists():
+        return p.read_text(encoding="utf-8"), str(p)
+
+    # Try the bundled package data.
+    try:
+        from importlib.resources import files
+
+        bundled = files("verbai").joinpath(path)
+        if hasattr(bundled, "read_text"):
+            return bundled.read_text(encoding="utf-8"), str(path) + " (from installed package)"
+    except (ModuleNotFoundError, FileNotFoundError, AttributeError):
+        pass
+
+    raise FileNotFoundError(f"file not found: {path}")
+
+
 def run_file(path: str, default_provider: str = "mock") -> Any:
     """Read and execute a .verbai file. Returns the last expression's value."""
-    p = Path(path)
-    if not p.exists():
-        raise FileNotFoundError(f"file not found: {path}")
-    source = p.read_text(encoding="utf-8")
+    source, label = _resolve_script(path)
     ctx = RuntimeContext(provider=default_provider)
     interp = Interpreter()
     # Bind the real implementation when the interpreter module is available.
     try:
         from verbai.interpreter import execute_source  # type: ignore
 
-        return execute_source(source, str(p), ctx)
+        return execute_source(source, label, ctx)
     except ImportError:  # pragma: no cover - covered in Task 7
         return interp.run_source(source)
 
@@ -421,13 +443,10 @@ def run_source(source: str, default_provider: str = "mock") -> Any:
 
 def check_file(path: str) -> None:
     """Parse + structurally check a file without executing it."""
-    p = Path(path)
-    if not p.exists():
-        raise FileNotFoundError(f"file not found: {path}")
-    source = p.read_text(encoding="utf-8")
+    source, _label = _resolve_script(path)
     from verbai.parser import parse_source  # type: ignore
 
-    parse_source(source, str(p))
+    parse_source(source, str(path))
 
 
 __all__ = [

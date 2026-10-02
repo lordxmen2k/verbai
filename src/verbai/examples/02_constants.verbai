@@ -1,0 +1,6 @@
+let PI = 3.14
+let NAME = "verbai"
+let MAX_TOKENS = 4096
+Print PI
+Print NAME
+Print MAX_TOKENS

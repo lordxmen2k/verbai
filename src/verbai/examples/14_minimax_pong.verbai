@@ -1,0 +1,6 @@
+-- 14_minimax_pong.verbai
+-- Real-API smoke test against MiniMax M3.
+do
+    reply <- Run { provider = "minimax" ; model = "MiniMax-M3" ; input = "Reply with exactly one short sentence." }
+    Print reply
+end

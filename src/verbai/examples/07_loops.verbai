@@ -1,0 +1,2 @@
+-- 07_loops.verbai
+ForEach [1, 2, 3, 4, 5] (x -> Print x)

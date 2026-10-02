@@ -1,0 +1,11 @@
+-- 11_objects.verbai
+-- Object literals and field access.
+
+let config = { host = "api.example.com" ; port = 443 ; retries = 3 }
+Print config.host
+Print config.port
+
+do
+    msg <- Run { provider = "mock" ; model = "echo" ; input = "ping" }
+    Print msg
+end

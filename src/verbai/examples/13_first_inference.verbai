@@ -1,0 +1,5 @@
+-- 13_first_inference.verbai
+do
+    result <- Run { provider = "mock" ; model = "echo" ; input = "hi" }
+    Print result
+end

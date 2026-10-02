@@ -45,6 +45,13 @@ Repository = "https://github.com/lordxmen2k/verbai"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# Bundle the example programs inside the installed package so PyPI users
+# don't need access to the private GitHub repo.
+[tool.setuptools.package-data]
+verbai = [
+    "examples/*.verbai",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]

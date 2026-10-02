@@ -1,0 +1,8 @@
+-- 04_expressions.verbai
+Print (1 + 2 * 3)
+Print ((1 + 2) * 3)
+Print (10 - 4)
+Print (10 / 3)
+Print ("Hello, " + "world!")
+Print (5 == 5)
+Print (5 < 10)
